@@ -1,0 +1,8 @@
+__pycache__/
+build/
+dist/
+tests/fixtures/
+.workbuddy/
+*.miora
+*.pyc
+installer/GitHubSync-Setup/GitHubSync.exe
