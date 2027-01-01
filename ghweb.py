@@ -244,7 +244,8 @@ IMG_FAIL_JS = ("<script>(function(){function mark(im){var sp=document.createElem
                "sp.textContent='\u26a0 \u8be5\u56fe\u7247\u670d\u52a1\u5728\u4f60\u7684\u7f51\u7edc\u4e0b\u65e0\u6cd5\u76f4\u8fde\uff08GitHub \u7f51\u9875\u4e0a\u901a\u5e38\u4ecd\u53ef\u663e\u793a\uff09';im.replaceWith(sp);}"
                "function scan(){document.querySelectorAll('.md img').forEach(function(im){"
                "if(im.complete&&im.naturalWidth===0){mark(im);}else{im.addEventListener('error',function(){mark(im);});}});}"
-               "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',scan);}else{scan();}})();</script>")
+               "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',scan);}else{scan();}"
+               "window.__scanImgs=scan;})();</script>")
 
 
 def page_shell(title, body, site_base="/"):
@@ -323,7 +324,47 @@ def render_markdown(text, base_dir=""):
     # raw.githubusercontent.com 的图片改写到本站 /ext 代理（经 GitHub API 获取，绕开被屏蔽的域名）
     body = re.sub(r'src="https://raw\.githubusercontent\.com/([^/"]+)/([^/"]+)/([^/"]+)/([^"]+)"',
                   lambda m: 'src="/ext/%s/%s/%s/%s"' % m.groups(), body)
+    # 其余外部图片统一改走本机 /img 代理（readme-typing-svg 等第三方服务在部分网络下无法直连，
+    # GitHub 网页上则由官方图片代理加载；经代理后预览排版与实际显示一致）
+    # 注意 markdown 引擎已把 & 转义为 &amp;，须先反转义还原真实 URL，否则参数错乱
+    body = re.sub(r'src="(https?://[^"]+)"',
+                  lambda m: 'src="/img?url=%s"' % urllib.parse.quote(html.unescape(m.group(1)), safe=""), body)
     return body
+
+
+# -- 外部图片代理：服务端取图并缓存，浏览器不再直连第三方服务 --------------------
+_IMG_SESSION = None
+_IMG_CACHE = {}  # url -> (bytes, content_type, timestamp)
+
+def _img_session():
+    global _IMG_SESSION
+    if _IMG_SESSION is None:
+        try:
+            import github_sync as _gs
+            _IMG_SESSION = _gs.new_session()  # 复用 Windows 证书信任，不带任何 GitHub 凭据
+        except Exception:  # noqa: BLE001
+            import requests as _rq
+            _IMG_SESSION = _rq.Session()
+        _IMG_SESSION.headers["User-Agent"] = "GitHubSync-Preview/1.0"
+    return _IMG_SESSION
+
+
+def fetch_external_image(url):
+    """经服务端获取第三方图片，带 10 分钟内存缓存；失败抛异常。"""
+    import time
+    cached = _IMG_CACHE.get(url)
+    if cached and time.time() - cached[2] < 600:
+        return cached[0], cached[1]
+    if not re.match(r"^https?://", url):
+        raise ValueError("仅支持 http/https 图片地址")
+    resp = _img_session().get(url, timeout=30)
+    ctype = resp.headers.get("Content-Type", "").split(";")[0].strip() or "image/png"
+    if resp.status_code != 200 or not ctype.startswith("image/"):
+        raise ValueError("服务返回 %s %s" % (resp.status_code, ctype or "无类型"))
+    if len(_IMG_CACHE) > 200:
+        _IMG_CACHE.clear()
+    _IMG_CACHE[url] = (resp.content, ctype, time.time())
+    return resp.content, ctype
 
 
 def page_tree(site, path=""):
@@ -442,7 +483,7 @@ def page_edit(site, path):
               "const t=document.getElementById('text'),p=document.getElementById('preview'),st=document.getElementById('status');"
               "t.value=INITIAL;let timer;"
               "function render(){st.textContent='正在渲染…';fetch('/api/render',{method:'POST',body:t.value})"
-              ".then(r=>r.text()).then(h=>{p.innerHTML=h;st.textContent=''});}"
+              ".then(r=>r.text()).then(h=>{p.innerHTML=h;st.textContent='';if(window.__scanImgs)window.__scanImgs();});}"
               "t.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(render,250)});"
               "function insertAt(s){const a=t.selectionStart===null?t.value.length:t.selectionStart;"
               "const e=t.selectionEnd===null?a:t.selectionEnd;"
@@ -678,7 +719,8 @@ SNIPPETS = [
 ![公开仓库](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Fusers%2F{user}&query=%24.public_repos&label=%E5%85%AC%E5%BC%80%E4%BB%93%E5%BA%93&style=for-the-badge&color=success)
 
 <!-- 数字实时更新，由 shields.io 服务器代抓 GitHub 数据，国内网络可直接加载 -->"""),
-    ("动效", "打字机横幅", """![打字机](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=24&pause=1000&color=36BCF7&center=true&vCenter=true&width=520&lines=Hello%2C+World!;欢迎来到我的主页;Keep+coding%2C+keep+curious)"""),
+    ("动效", "打字机横幅", """<!-- GitHub 网页上由官方图片代理显示；本程序预览时经内置图片代理加载 -->
+![打字机](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=24&pause=1000&color=36BCF7&center=true&vCenter=true&width=520&lines=Hello%2C+World!;欢迎来到我的主页;Keep+coding%2C+keep+curious)"""),
     ("动效", "贪吃蛇动画", """<!-- 前提：在与用户名同名的仓库里配置 Platane/snk 工作流（GitHub Actions 每日自动生成）。图片在 GitHub 网页上经其代理显示；本程序预览时经 GitHub API 代理加载 -->
 ![贪吃蛇](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake.svg)
 ![贪吃蛇-暗色](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake-dark.svg)"""),
@@ -843,6 +885,14 @@ def dispatch(h, method):
         return h._send(page_tree(site, path))
     if route.startswith("/edit/"):
         return h._send(page_edit(site, route[6:].strip("/") or "README.md"))
+    if route == "/img":
+        q = urllib.parse.parse_qs(u.query)
+        url = (q.get("url") or [""])[0]
+        try:
+            blob, ctype = fetch_external_image(url)
+        except Exception as e:  # noqa: BLE001
+            return h._send(page_shell("代理失败", "<div class='container'><div class='notice'>经本机代理也无法获取该图片：%s<br>%s</div></div>" % (esc(url), esc(e))), 502)
+        return h._send(blob, 200, ctype)
     if route.startswith("/ext/"):
         parts = route[5:].split("/", 3)
         if len(parts) < 4 or not all(parts[:3]):
