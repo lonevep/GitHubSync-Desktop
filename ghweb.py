@@ -682,11 +682,9 @@ SNIPPETS = [
     ("动效", "贪吃蛇动画", """<!-- 前提：在与用户名同名的仓库里配置 Platane/snk 工作流（GitHub Actions 每日自动生成）。图片在 GitHub 网页上经其代理显示；本程序预览时经 GitHub API 代理加载 -->
 ![贪吃蛇](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake.svg)
 ![贪吃蛇-暗色](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake-dark.svg)"""),
-    ("动效", "彩色分割条", """![分割条](https://img.shields.io/badge/──────────────────-8A2BE2?style=flat-square&labelColor=8A2BE2)
-![分割条](https://img.shields.io/badge/──────────────────-0969DA?style=flat-square&labelColor=0969DA)
-![分割条](https://img.shields.io/badge/──────────────────-FF69B4?style=flat-square&labelColor=FF69B4)
+    ("动效", "彩虹分割线", """![分割条](https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png)
 
-<!-- 换颜色：改两处十六进制色值；换宽度：增减横线字符 -->"""),
+<!-- 经典彩虹渐变分割线：GitHub 网页上由其图片代理加载；本程序预览时经 GitHub API 代理显示 -->"""),
     ("动效", "访客计数", """![访客](https://komarev.com/ghpvc/?username={user}&color=blueviolet&style=flat-square&label=访客)"""),
     ("排版", "居中自我介绍", """<div align="center">
 
