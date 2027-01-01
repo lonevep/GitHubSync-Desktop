@@ -35,7 +35,7 @@ import ghweb
 from tkinter import filedialog, font, messagebox, simpledialog, ttk
 
 APP_NAME = "GitHub Sync"
-APP_VERSION = "1.1.1"  # 发布新版本时修改这里；打包后在「设置与关于」页可见
+APP_VERSION = "1.2.0"  # 发布新版本时修改这里；打包后在「设置与关于」页可见
 # 更新来源：最新版本号读取自这个仓库的 GitHub Releases（标记为 Latest 的那个，标签形如 v1.2.0）。
 # 每个已安装的版本都固定查询这里，所以发布新版本后，旧版本都能看到最新的版本号。
 UPDATE_REPO = "lonevep/GitHubSync-Desktop"
@@ -884,6 +884,7 @@ class App(tk.Tk):
         self.button(bar, "连接选中仓库", self.select_repo).pack(side="right", padx=(6, 0))
         self.button(bar, "README 编辑器", lambda: self.open_site("/edit/README.md"), primary=True).pack(side="right")
         self.button(bar, "模拟 GitHub 网页", lambda: self.open_site("/")).pack(side="right", padx=6)
+        self.button(bar, "个人主页", lambda: self.open_site("/profile")).pack(side="right")
         self.repo_tree = self.tree(card, [("name", "名称", 300, "w"), ("vis", "可见性", 90, "w"),
                                           ("branch", "默认分支", 120, "w"), ("updated", "最近推送", 120, "w")])
         self.repo_tree.bind("<Double-1>", lambda e: self.select_repo())
@@ -1346,7 +1347,7 @@ def main():
         site = ghweb.RepoSite(lambda: (client, repo))
         base = site.start()
         import urllib.request
-        for path in ("/", "/blob/README.md", "/edit/README.md"):
+        for path in ("/", "/profile", "/blob/README.md", "/edit/README.md"):
             r = urllib.request.urlopen(base + path, timeout=60)
             print(path, r.status, len(r.read()))
         sys.exit(0)

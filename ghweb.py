@@ -4,6 +4,7 @@
 展示当前连接的仓库（文件列表、文件夹、文件、README 渲染），并提供 README 在线编辑 / 预览。
 只使用 Python 标准库 + markdown + pygments。
 """
+import base64
 import html
 import json
 import posixpath
@@ -80,6 +81,33 @@ td.name{color:var(--accent);width:34%}td.msg{color:var(--muted)}td.time{color:va
 .blob .ln{display:inline-block;width:3em;color:#8c959f;text-align:right;margin-right:1.2em;user-select:none}
 .bin{padding:40px;text-align:center;color:var(--muted)}
 .notice{border:1px solid #d4a72c;background:#fff8c5;border-radius:6px;padding:10px 16px;margin:16px 0;font-size:13px}
+/* profile 个人主页 */
+.profile{display:flex;gap:28px;padding:24px 0 40px}
+.profile .side{width:296px;flex-shrink:0}
+.pavatar{width:100%;aspect-ratio:1;border-radius:50%;border:1px solid var(--border);background:#eaeef2;object-fit:cover}
+.pname{font-size:24px;font-weight:600;margin-top:12px;line-height:1.2}
+.plogin{font-size:20px;color:var(--muted);font-weight:300}
+.pbio{margin-top:12px}
+.pmeta{margin-top:14px;color:var(--muted);font-size:13px;display:grid;gap:6px}
+.pmeta b{color:var(--fg);font-weight:600}
+.pfollow{margin-top:12px;color:var(--muted);font-size:14px}
+.pfollow a{color:var(--accent)}
+.sect{font-size:16px;font-weight:600;border-bottom:1px solid var(--border);padding-bottom:8px;margin:30px 0 16px;display:flex;align-items:center;gap:8px}
+.sect .sub{font-size:12px;font-weight:400;color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.rcard{border:1px solid var(--border);border-radius:6px;padding:16px}
+.rcard a{font-weight:600}
+.rcard p{color:var(--muted);font-size:13px;margin:8px 0 0;min-height:2.6em}
+.rcard .langs{margin-top:10px;font-size:12px;color:var(--muted);display:flex;gap:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px;background:#8b949e}
+.hintbox{border:1px dashed var(--border);border-radius:6px;padding:18px;color:var(--muted);font-size:13px;line-height:1.7}
+.gallery{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.gcard{border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.gcard .ghead{background:var(--soft);border-bottom:1px solid var(--border);padding:8px 14px;font-size:13px;display:flex;align-items:center;gap:8px}
+.gcard .ghead .cat{color:var(--muted);font-size:12px;border:1px solid var(--border);border-radius:2em;padding:0 8px}
+.gcard .gbody{padding:14px}
+.gcard .gbody .md{font-size:14px}
+.editor select{border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px;background:#fff;color:#1f2328;max-width:240px}
 /* editor */
 .editor{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--border);border-radius:6px;margin-top:16px;overflow:hidden}
 .editor textarea{width:100%;height:62vh;border:0;resize:none;padding:16px;font:13px/1.5 ui-monospace,Consolas,monospace;outline:none;background:#fff;color:#1f2328}
@@ -224,7 +252,7 @@ def page_error(exc):
 def topbar(title):
     return ("<header class='topbar'><div class='container'><span class='logo'>◉ GitHub Sync</span>"
             "<span class='search'>模拟 GitHub 网页 · 仅在本机显示，数据来自真实的 %s</span>"
-            "<a href='/'>仓库首页</a><a href='/edit/README.md'>新建 / 编辑 README</a></div></header>" % esc(title))
+            "<a href='/profile'>个人主页</a><a href='/'>仓库首页</a><a href='/edit/README.md'>新建 / 编辑 README</a></div></header>" % esc(title))
 
 
 def repo_header(site, repo, active="code"):
@@ -366,9 +394,18 @@ def page_edit(site, path):
     existing = site.find(path)
     initial = site.read(existing).decode("utf-8", errors="replace") if existing and existing["type"] == "blob" else TEMPLATE
     branch = repo["default_branch"]
+    owner = repo["full_name"].split("/")[0]
     body = topbar(repo["full_name"]) + repo_header(site, repo)
     body += ("<div class='container'><div class='cm'><a href='/'>%s</a> / <b>%s</b> %s</div>" % (esc(repo["full_name"]), esc(path),
              "<span class='label'>编辑</span>" if existing else "<span class='label'>新建</span>"))
+    preset_opts = "".join("<option value='%d'>%s</option>" % (i, esc(name)) for i, (_, name, _) in enumerate(PRESETS))
+    snippet_opts = []
+    for cat in ("徽章", "卡片", "动效", "排版"):
+        items = [(i, name) for i, (c, name, _) in enumerate(SNIPPETS) if c == cat]
+        if items:
+            snippet_opts.append("<optgroup label='%s'>%s</optgroup>" % (
+                esc(cat), "".join("<option value='%d'>%s</option>" % (i, esc(name)) for i, name in items)))
+    snippet_opts = "".join(snippet_opts)
     body += ("<form class='editor' id='f' onsubmit='return false'>"
              "<div class='bar'>路径 <input type='text' id='path' value='%s'> 分支 <b>%s</b>"
              "<span class='status' id='status'></span></div>"
@@ -378,24 +415,44 @@ def page_edit(site, path):
              "<button type='button' class='tool' data-ins='- 列表项'>列表</button><button type='button' class='tool' data-ins='[链接文字](https://)'>链接</button>"
              "<button type='button' class='tool' data-ins='![图片说明](图片路径)'>图片</button><button type='button' class='tool' data-ins='> 引用'>引用</button>"
              "<button type='button' class='tool' data-ins='| 列1 | 列2 |\n| --- | --- |\n| 内容 | 内容 |'>表格</button>"
+             "<button type='button' class='tool' onclick='applyPreset()'>📄 应用模板</button>"
+             "<select id='preset'><option value=''>模板预设…</option>%s</select>"
              "<span class='status'>右侧实时预览 · 左侧编辑</span>"
-             "<button type='button' class='tool' onclick='saveLocal()'>⇩ 保存到本地 README.md</button>"
-             "<button type='button' class='tool' onclick='commit()'>↑ 提交到 %s</button></div></form>" % (esc(path), esc(branch), esc(branch)))
-    body += ("<script>const INITIAL=%s;"
-             "const t=document.getElementById('text'),p=document.getElementById('preview'),st=document.getElementById('status');"
-             "t.value=INITIAL;let timer;"
-             "function render(){st.textContent='正在渲染…';fetch('/api/render',{method:'POST',body:t.value})"
-             ".then(r=>r.text()).then(h=>{p.innerHTML=h;st.textContent=''});}"
-             "t.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(render,250)});"
-             "document.querySelectorAll('.tool[data-ins]').forEach(b=>b.onclick=()=>{const s=t.selectionStart,e=t.selectionEnd;"
-             "t.setRangeText(b.dataset.ins,s,e,'end');t.focus();render();});"
-             "function saveLocal(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t.value],{type:'text/markdown'}));"
-             "a.download=document.getElementById('path').value.split('/').pop()||'README.md';a.click();st.textContent='已保存到本地下载';}"
-             "function commit(){const msg=prompt('提交信息：','Update '+document.getElementById('path').value);if(msg===null)return;"
-             "st.textContent='正在提交…';fetch('/api/commit',{method:'POST',headers:{'Content-Type':'application/json'},"
-             "body:JSON.stringify({path:document.getElementById('path').value,content:t.value,message:msg})})"
-             ".then(r=>r.json()).then(j=>{if(j.ok){st.textContent='提交成功 '+j.sha;setTimeout(()=>location='/',900)}else{st.textContent='失败：'+j.error}});}"
-             "render();</script>" % json.dumps(initial).replace("</", "<\\/"))
+             "<select id='snippet'><option value=''>创意组件…</option>%s</select>"
+             "<button type='button' class='tool' onclick='insertSnippet()'>✨ 插入组件</button>"
+             "<button type='button' class='tool' onclick='saveLocal()'>⇩ 保存到本地</button>"
+             "<button type='button' class='tool' onclick='commit()'>↑ 提交到 %s</button></div></form>"
+             % (esc(path), esc(branch), preset_opts, snippet_opts, esc(branch)))
+    preset_md = [fill_placeholders(md, owner) for _, _, md in PRESETS]
+    snippet_md = [fill_placeholders(md, owner) for _, _, md in SNIPPETS]
+    script = ("<script>const INITIAL=" + json.dumps(initial).replace("</", "<\\/") + ";"
+              "const PRESET_MD=" + json.dumps(preset_md).replace("</", "<\\/") + ";"
+              "const SNIPPET_MD=" + json.dumps(snippet_md).replace("</", "<\\/") + ";"
+              "const t=document.getElementById('text'),p=document.getElementById('preview'),st=document.getElementById('status');"
+              "t.value=INITIAL;let timer;"
+              "function render(){st.textContent='正在渲染…';fetch('/api/render',{method:'POST',body:t.value})"
+              ".then(r=>r.text()).then(h=>{p.innerHTML=h;st.textContent=''});}"
+              "t.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(render,250)});"
+              "function insertAt(s){const a=t.selectionStart===null?t.value.length:t.selectionStart;"
+              "const e=t.selectionEnd===null?a:t.selectionEnd;"
+              "t.setRangeText(s,a,e,'end');t.focus();render();}"
+              "document.querySelectorAll('.tool[data-ins]').forEach(b=>b.onclick=()=>{insertAt(b.dataset.ins);});"
+              "function applyPreset(){const i=document.getElementById('preset').value;if(i==='')return;"
+              "const md=PRESET_MD[+i];"
+              "if(confirm('「确定」=替换全部内容；「取消」=追加到文末')){t.value=md;}else{insertAt('\\n\\n'+md+'\\n');}"
+              "document.getElementById('preset').value='';}"
+              "function insertSnippet(){const i=document.getElementById('snippet').value;if(i==='')return;"
+              "insertAt('\\n\\n'+SNIPPET_MD[+i]+'\\n');document.getElementById('snippet').value='';}"
+              "const q=new URLSearchParams(location.search);"
+              "if(q.get('snippet')!==null&&SNIPPET_MD[+q.get('snippet')]){insertAt('\\n\\n'+SNIPPET_MD[+q.get('snippet')]+'\\n');}"
+              "function saveLocal(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t.value],{type:'text/markdown'}));"
+              "a.download=document.getElementById('path').value.split('/').pop()||'README.md';a.click();st.textContent='已保存到本地下载';}"
+              "function commit(){const msg=prompt('提交信息：','Update '+document.getElementById('path').value);if(msg===null)return;"
+              "st.textContent='正在提交…';fetch('/api/commit',{method:'POST',headers:{'Content-Type':'application/json'},"
+              "body:JSON.stringify({path:document.getElementById('path').value,content:t.value,message:msg})})"
+              ".then(r=>r.json()).then(j=>{if(j.ok){st.textContent='提交成功 '+j.sha;setTimeout(()=>location='/',900)}else{st.textContent='失败：'+j.error}});}"
+              "render();</script>")
+    body += script
     return page_shell("编辑 " + path, body)
 
 
@@ -424,6 +481,307 @@ git clone https://github.com/user/repo.git
 
 MIT
 """
+
+# -- README 模板预设：编辑页可一键应用（替换全文或追加到末尾） --------------------
+PRESETS = [
+    ("project", "项目主页（默认模板）", TEMPLATE),
+    ("profile", "个人主页 Profile README", """<div align="center">
+
+<img src="{avatar}" width="120" style="border-radius:50%" alt="avatar"/>
+
+# 你好，我是 {name} 👋
+
+**{tagline}**
+
+![访客](https://komarev.com/ghpvc/?username={user}&color=blueviolet&style=flat-square&label=访客)
+
+</div>
+
+## 🚀 关于我
+
+- 🔭 正在做：……
+- 🌱 正在学：……
+- 💬 可以聊：……
+- ⚡ 有趣的事实：……
+
+## 🛠 技术栈
+
+![技能](https://skillicons.dev/icons?i=python,js,ts,react,nodejs,git,github,docker&perline=8)
+
+## 📊 GitHub 数据
+
+![Stats](https://github-readme-stats.vercel.app/api?username={user}&show_icons=true&theme=tokyonight)
+![连击](https://streak-stats.demolab.com?user={user}&theme=tokyonight)
+
+## 📫 联系我
+
+[![邮箱](https://img.shields.io/badge/邮箱-点击发送-red?style=flat-square&logo=gmail)](mailto:you@example.com)
+"""),
+    ("release", "发布日志 Release Notes", """# v1.0.0 · 2027-01-01
+
+## ✨ 新功能
+
+- 功能一（#12）
+- 功能二
+
+## 🐛 修复
+
+- 修复某某场景下的问题
+
+## 📦 下载
+
+| 文件 | 说明 |
+| --- | --- |
+| setup.exe | 安装版 |
+| portable.zip | 便携版 |
+
+> 升级前请备份配置文件。
+"""),
+    ("tutorial", "教程 / 学习笔记", """# 教程标题
+
+> 适用版本 / 前置知识说明。
+
+## 目录
+
+- [准备工作](#准备工作)
+- [第一步](#第一步)
+
+## 准备工作
+
+| 需要 | 版本 | 备注 |
+| --- | --- | --- |
+| Python | ≥ 3.10 | 必需 |
+
+## 第一步
+
+```python
+print("hello")
+```
+
+> ⚠️ 注意：……
+"""),
+    ("portfolio", "作品集 / 简历", """<div align="center">
+
+# {name}
+
+**一句话定位** · [主页](https://) · [邮箱](mailto:you@example.com)
+
+</div>
+
+## 💼 经历
+
+| 时间 | 角色 | 成果 |
+| --- | --- | --- |
+| 2025 – 2026 | …… | …… |
+
+## 🎯 精选项目
+
+| 项目 | 亮点 |
+| --- | --- |
+| [项目 A](https://github.com/) | …… |
+| [项目 B](https://github.com/) | …… |
+
+## 🧰 技能
+
+![技能](https://skillicons.dev/icons?i=python,ts,react,nodejs,docker&perline=6)
+"""),
+    ("docs", "使用文档", """# 使用文档
+
+## 快速开始
+
+```bash
+pip install example
+python -m example
+```
+
+## 配置
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--mode` | `auto` | 运行模式 |
+
+## 常见问题
+
+<details>
+<summary><b>启动失败怎么办？</b></summary>
+
+检查端口是否被占用……
+
+</details>
+"""),
+    ("report", "数据分析报告", """# 数据分析报告
+
+**分析周期**：2027-01-01 ~ 2027-01-31
+
+## 结论摘要
+
+1. ……
+2. ……
+
+## 数据概览
+
+| 指标 | 本期 | 上期 | 环比 |
+| --- | ---: | ---: | ---: |
+| 访问量 | 1,024 | 980 | +4.5% |
+
+![趋势](趋势图.png)
+
+## 方法说明
+
+<details>
+<summary>统计口径</summary>
+
+……
+
+</details>
+"""),
+]
+
+# -- 创意组件库：插入到光标处；{user}/{name}/{avatar} 会替换为当前账号信息 --------
+SNIPPETS = [
+    ("徽章", "技术栈徽章行", """![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Git](https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white)"""),
+    ("徽章", "社交联系徽章", """[![Bilibili](https://img.shields.io/badge/Bilibili-来找我-00A1D6?style=flat-square&logo=bilibili)](https://space.bilibili.com/)
+[![知乎](https://img.shields.io/badge/知乎-关注我-0084FF?style=flat-square&logo=zhihu)](https://www.zhihu.com/)
+[![邮箱](https://img.shields.io/badge/邮箱-发邮件-EA4335?style=flat-square&logo=gmail)](mailto:you@example.com)
+[![博客](https://img.shields.io/badge/博客-我的文章-0969DA?style=flat-square&logo=hexo)](https://)"""),
+    ("徽章", "仓库信息徽章", """![版本](https://img.shields.io/badge/版本-v1.0.0-blue?style=flat-square)
+![许可证](https://img.shields.io/badge/许可证-MIT-green?style=flat-square)
+![平台](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat-square)
+![状态](https://img.shields.io/badge/状态-积极维护-brightgreen?style=flat-square)"""),
+    ("徽章", "技能图标墙", """![技能](https://skillicons.dev/icons?i=python,js,ts,react,vue,nodejs,git,github,docker,mysql,md,vscode&perline=12)"""),
+    ("卡片", "GitHub Stats 统计卡", """![Stats](https://github-readme-stats.vercel.app/api?username={user}&show_icons=true&theme=tokyonight&hide_border=true)"""),
+    ("卡片", "连续提交 Streak", """![Streak](https://streak-stats.demolab.com?user={user}&theme=tokyonight&hide_border=true&locale=zh_Hans)"""),
+    ("卡片", "常用语言统计", """![Languages](https://github-readme-stats.vercel.app/top-langs/?username={user}&layout=compact&theme=tokyonight&hide_border=true)"""),
+    ("卡片", "成就奖杯", """![Trophies](https://github-profile-trophy.vercel.app/?username={user}&theme=tokyonight&no-frame=true&row=2&column=4)"""),
+    ("动效", "打字机横幅", """![打字机](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=24&pause=1000&color=36BCF7&center=true&vCenter=true&width=520&lines=Hello%2C+World!;欢迎来到我的主页;Keep+coding%2C+keep+curious)"""),
+    ("动效", "贪吃蛇动画", """<!-- 需要一次性的 GitHub Action 配置：把下面注释里的 workflow 建到 与用户名同名 的仓库，之后此图会自动更新 -->
+<!-- https://raw.githubusercontent.com/Platane/snk/output/github-contribution-grid-snake.svg -->
+![贪吃蛇](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake.svg)"""),
+    ("动效", "彩虹分割线", """![分割线](https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png)"""),
+    ("动效", "访客计数", """![访客](https://komarev.com/ghpvc/?username={user}&color=blueviolet&style=flat-square&label=访客)"""),
+    ("排版", "居中自我介绍", """<div align="center">
+
+<img src="{avatar}" width="120" style="border-radius:50%" alt="avatar"/>
+
+### 你好，我是 {name} 👋
+
+*一句话介绍自己*
+
+</div>"""),
+    ("排版", "折叠面板（收纳长内容）", """<details>
+<summary><b>📖 点开查看详细内容</b></summary>
+
+这里放详细说明、长截图、历史版本说明……
+
+```text
+折叠里的代码块也可以
+```
+
+</details>"""),
+    ("排版", "双栏卡片布局", """| | |
+| --- | --- |
+| ![左卡](https://github-readme-stats.vercel.app/api?username={user}&show_icons=true&theme=tokyonight&hide_border=true) | ![右卡](https://github-readme-stats.vercel.app/top-langs/?username={user}&layout=compact&theme=tokyonight&hide_border=true) |"""),
+    ("排版", "进度条技能", """Python    ▓▓▓▓▓▓▓▓▓░░░░░░░░░░░ 80%
+JavaScript▓▓▓▓▓▓▓░░░░░░░░░░░░░ 60%
+设计      ▓▓▓▓▓░░░░░░░░░░░░░░░ 45%
+
+<!-- 更漂亮的进度条可以用 shields：-->
+![Python](https://img.shields.io/badge/Python-80%25-%233776AB?style=for-the-badge)"""),
+]
+
+
+def fill_placeholders(text, owner):
+    """把模板里的 {user}/{name}/{avatar} 换成当前账号信息。"""
+    return (text.replace("{user}", owner).replace("{name}", owner)
+                .replace("{avatar}", "https://github.com/%s.png" % owner))
+
+
+LANG_COLORS = {"Python": "#3572A5", "JavaScript": "#f1e05a", "TypeScript": "#3178c6", "HTML": "#e34c26",
+               "CSS": "#563d7c", "Shell": "#89e051", "C": "#555555", "C++": "#f34b7d", "C#": "#178600",
+               "Java": "#b07219", "Go": "#00ADD8", "Rust": "#dea584", "Vue": "#41b883", "Jupyter Notebook": "#DA5B0B"}
+
+
+def page_profile(site):
+    """仿 GitHub 个人主页：资料侧栏 + 仓库卡片 + 个人主页 README + 创意组件画廊。"""
+    client, repo = site.state()
+    user = client.get_user()
+    login = user.get("login", "")
+    name = user.get("name") or login
+    try:
+        repos = client.list_repos()
+    except Exception:  # noqa: BLE001
+        repos = []
+    fav = sorted(repos, key=lambda r: (-(r.get("stargazers_count") or 0), str(r.get("pushed_at", "")), str(r.get("updated_at", ""))))[:6]
+    meta = []
+    if user.get("company"):
+        meta.append("<span>🏢 %s</span>" % esc(user["company"]))
+    if user.get("location"):
+        meta.append("<span>📍 %s</span>" % esc(user["location"]))
+    if user.get("blog"):
+        meta.append("<span>🔗 <a href='%s'>%s</a></span>" % (esc(user["blog"]), esc(user["blog"])))
+    meta.append("<span>🗓 加入于 %s</span>" % esc(str(user.get("created_at", ""))[:10]))
+
+    body = topbar("个人主页")
+    body += "<div class='container'><div class='profile'>"
+    body += ("<div class='side'><img class='pavatar' src='%s' alt='avatar'/>"
+             "<div class='pname'>%s</div><div class='plogin'>%s</div>"
+             "<div class='pbio'>%s</div>"
+             "<div class='pfollow'><b>%s</b> 位关注者 · <b>%s</b> 位关注中 · ★ <b>%s</b></div>"
+             "<div class='pmeta'>%s</div></div>"
+             % (esc(user.get("avatar_url") or ("https://github.com/" + login + ".png")),
+                esc(name), esc(login), esc(user.get("bio") or "这个人很懒，什么都没有留下。"),
+                user.get("followers", 0), user.get("following", 0),
+                sum(r.get("stargazers_count") or 0 for r in repos), "".join(meta)))
+    body += "<div class='main' style='flex-direction:column'><div style='flex:1;min-width:0'>"
+    # 精选仓库卡片
+    body += "<div class='sect'>📌 精选仓库 <span class='sub'>按 Star 与最近更新排序，共 %d 个仓库</span></div>" % len(repos)
+    if fav:
+        cards = []
+        for r in fav:
+            lang = r.get("language")
+            dot = ("<span><span class='dot' style='background:%s'></span>%s</span>" % (LANG_COLORS.get(lang, "#8b949e"), esc(lang))) if lang else ""
+            desc = r.get("description") or ""
+            cards.append("<div class='rcard'><a href='#'>%s</a> <span class='label'>%s</span>"
+                         "<p>%s</p><div class='langs'>%s<span>★ %d</span></div></div>"
+                         % (esc(r["name"]), "私有" if r.get("private") else "公开",
+                            esc(desc[:80] + ("…" if len(desc) > 80 else "")), dot, r.get("stargazers_count", 0)))
+        body += "<div class='cards'>%s</div>" % "".join(cards)
+    else:
+        body += "<div class='hintbox'>还没有可显示的仓库。</div>"
+    # 个人主页 README（存放在与用户名同名的仓库）
+    body += "<div class='sect'>🏠 个人主页 README <span class='sub'>GitHub 的 Profile README：存放在与用户名同名的公开仓库里</span></div>"
+    readme_html = None
+    try:
+        data = client.get("/repos/%s/%s/readme" % (login, login))
+        text = base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+        readme_html = render_markdown(text)
+    except Exception:  # noqa: BLE001  没有同名仓库或未公开
+        pass
+    if readme_html:
+        body += "<div class='box'><div class='box-head'><b>%s / %s</b> · README.md</div><article class='readme md'>%s</article></div>" % (
+            esc(login), esc(login), readme_html)
+        body += ("<div class='cm'><a class='btn' href='/edit/README.md'>✎ 在编辑器中改进它</a>"
+                 "<span style='color:var(--muted);font-size:12px'>注意：编辑器提交到当前连接的仓库；要改 Profile README 请先在「仓库列表」连接 %s/%s</span></div>" % (esc(login), esc(login)))
+    else:
+        body += ("<div class='hintbox'>还没有个人主页 README。<b>做法</b>：新建一个与用户名同名的<b>公开仓库</b>（%s/%s），"
+                 "在软件「仓库列表」页连接它，再用<a href='/edit/README.md'> README 编辑器</a>选「个人主页 Profile README」模板写好并提交，"
+                 "主页就会像 GitHub 一样展示它。</div>" % (esc(login), esc(login)))
+    # 创意组件画廊
+    body += ("<div class='sect'>✨ 创意组件画廊 <span class='sub'>点「插入」把组件写进编辑器；外部服务（统计卡、徽章等）需要联网才会显示图片</span></div>")
+    cards = []
+    for i, (cat, name, md) in enumerate(SNIPPETS):
+        filled = fill_placeholders(md, login)
+        cards.append("<div class='gcard'><div class='ghead'><span class='cat'>%s</span><b>%s</b>"
+                     "<a class='right' style='margin-left:auto' href='/edit/README.md?snippet=%d'>✎ 插入到编辑器</a></div>"
+                     "<div class='gbody md'>%s</div></div>" % (esc(cat), esc(name), i, render_markdown(filled)))
+    body += "<div class='gallery'>%s</div>" % "".join(cards)
+    body += "</div></div></div></div>"
+    return page_shell("个人主页 · " + login, body)
 
 
 def dispatch(h, method):
@@ -463,6 +821,8 @@ def dispatch(h, method):
         return h._send(page_tree(site, path))
     if route.startswith("/edit/"):
         return h._send(page_edit(site, route[6:].strip("/") or "README.md"))
+    if route == "/profile":
+        return h._send(page_profile(site))
     if route == "/":
         return h._send(page_tree(site))
     h._send(page_shell("未找到", "<div class='container'><div class='notice'>页面不存在，<a href='/'>返回仓库首页</a></div></div>"), 404)
