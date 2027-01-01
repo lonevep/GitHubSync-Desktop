@@ -106,10 +106,30 @@ def test_snippet_deep_link():
     print("ok: 组件深链序号与下拉一致（打字机横幅 = #%d）" % idx)
 
 
+def test_no_blocked_services():
+    """组件里不应再用本地网络无法直连的服务（vercel.app / raw.githubusercontent 直链）。"""
+    blocked = ("github-readme-stats.vercel.app", "github-profile-trophy.vercel.app")
+    for _, _, md in ghweb.PRESETS + ghweb.SNIPPETS:
+        for host in blocked:
+            assert host not in md, "发现被屏蔽服务 %s：%s" % (host, md[:60])
+    print("ok: 预设与组件不再依赖被屏蔽的服务")
+
+
+def test_raw_image_rewrite():
+    """raw.githubusercontent 的图片应改写到本站 /ext 代理。"""
+    h = ghweb.render_markdown("![蛇](https://raw.githubusercontent.com/a/b/output/x.svg)")
+    assert 'src="/ext/a/b/output/x.svg"' in h, h
+    h2 = ghweb.render_markdown("[链接](https://raw.githubusercontent.com/a/b/main/x.svg)")
+    assert "href=\"https://raw" in h2, "链接（非图片）保持原样"
+    print("ok: raw 图片改写为 /ext 代理，链接保持原样")
+
+
 if __name__ == "__main__":
     test_structure()
     test_fill_placeholders()
     test_editor_page()
     test_profile_page()
     test_snippet_deep_link()
+    test_no_blocked_services()
+    test_raw_image_rewrite()
     print("全部通过")

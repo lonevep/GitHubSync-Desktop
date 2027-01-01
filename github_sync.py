@@ -35,7 +35,7 @@ import ghweb
 from tkinter import filedialog, font, messagebox, simpledialog, ttk
 
 APP_NAME = "GitHub Sync"
-APP_VERSION = "1.2.0"  # 发布新版本时修改这里；打包后在「设置与关于」页可见
+APP_VERSION = "1.2.1"  # 发布新版本时修改这里；打包后在「设置与关于」页可见
 # 更新来源：最新版本号读取自这个仓库的 GitHub Releases（标记为 Latest 的那个，标签形如 v1.2.0）。
 # 每个已安装的版本都固定查询这里，所以发布新版本后，旧版本都能看到最新的版本号。
 UPDATE_REPO = "lonevep/GitHubSync-Desktop"

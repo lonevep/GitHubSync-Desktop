@@ -108,6 +108,7 @@ td.name{color:var(--accent);width:34%}td.msg{color:var(--muted)}td.time{color:va
 .gcard .gbody{padding:14px}
 .gcard .gbody .md{font-size:14px}
 .editor select{border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px;background:#fff;color:#1f2328;max-width:240px}
+.imgfail{display:inline-block;border:1px dashed var(--border);color:var(--muted);font-size:12px;padding:4px 10px;border-radius:6px;margin:2px 0}
 /* editor */
 .editor{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--border);border-radius:6px;margin-top:16px;overflow:hidden}
 .editor textarea{width:100%;height:62vh;border:0;resize:none;padding:16px;font:13px/1.5 ui-monospace,Consolas,monospace;outline:none;background:#fff;color:#1f2328}
@@ -239,9 +240,16 @@ class RepoSite:
 
 
 # -- 页面 ------------------------------------------------------------------------
+IMG_FAIL_JS = ("<script>(function(){function mark(im){var sp=document.createElement('span');sp.className='imgfail';"
+               "sp.textContent='\u26a0 \u8be5\u56fe\u7247\u670d\u52a1\u5728\u4f60\u7684\u7f51\u7edc\u4e0b\u65e0\u6cd5\u76f4\u8fde\uff08GitHub \u7f51\u9875\u4e0a\u901a\u5e38\u4ecd\u53ef\u663e\u793a\uff09';im.replaceWith(sp);}"
+               "function scan(){document.querySelectorAll('.md img').forEach(function(im){"
+               "if(im.complete&&im.naturalWidth===0){mark(im);}else{im.addEventListener('error',function(){mark(im);});}});}"
+               "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',scan);}else{scan();}})();</script>")
+
+
 def page_shell(title, body, site_base="/"):
     return ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><title>%s · GitHub Sync 模拟</title>"
-            "<style>%s</style></head><body>%s</body></html>" % (esc(title), CSS, body))
+            "<style>%s</style></head><body>%s%s</body></html>" % (esc(title), CSS, body, IMG_FAIL_JS))
 
 
 def page_error(exc):
@@ -312,6 +320,9 @@ def render_markdown(text, base_dir=""):
         kind = "raw" if m.group(1) == "src" else "blob"
         return '%s="/%s/%s"' % (m.group(1), kind, esc(url.lstrip("/")))
     body = re.sub(r'(src|href)="([^"]+)"', fix, body)
+    # raw.githubusercontent.com 的图片改写到本站 /ext 代理（经 GitHub API 获取，绕开被屏蔽的域名）
+    body = re.sub(r'src="https://raw\.githubusercontent\.com/([^/"]+)/([^/"]+)/([^/"]+)/([^"]+)"',
+                  lambda m: 'src="/ext/%s/%s/%s/%s"' % m.groups(), body)
     return body
 
 
@@ -510,7 +521,7 @@ PRESETS = [
 
 ## 📊 GitHub 数据
 
-![Stats](https://github-readme-stats.vercel.app/api?username={user}&show_icons=true&theme=tokyonight)
+![贡献热力图](https://ghchart.rshah.org/0969da/{user})
 ![连击](https://streak-stats.demolab.com?user={user}&theme=tokyonight)
 
 ## 📫 联系我
@@ -654,15 +665,28 @@ SNIPPETS = [
 ![平台](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat-square)
 ![状态](https://img.shields.io/badge/状态-积极维护-brightgreen?style=flat-square)"""),
     ("徽章", "技能图标墙", """![技能](https://skillicons.dev/icons?i=python,js,ts,react,vue,nodejs,git,github,docker,mysql,md,vscode&perline=12)"""),
-    ("卡片", "GitHub Stats 统计卡", """![Stats](https://github-readme-stats.vercel.app/api?username={user}&show_icons=true&theme=tokyonight&hide_border=true)"""),
+    ("卡片", "贡献热力图", """![贡献热力图](https://ghchart.rshah.org/0969da/{user})
+
+<!-- 换颜色：把 0969da 改成任意十六进制色值；这个服务在国内网络下也能直接加载 -->"""),
     ("卡片", "连续提交 Streak", """![Streak](https://streak-stats.demolab.com?user={user}&theme=tokyonight&hide_border=true&locale=zh_Hans)"""),
-    ("卡片", "常用语言统计", """![Languages](https://github-readme-stats.vercel.app/top-langs/?username={user}&layout=compact&theme=tokyonight&hide_border=true)"""),
-    ("卡片", "成就奖杯", """![Trophies](https://github-profile-trophy.vercel.app/?username={user}&theme=tokyonight&no-frame=true&row=2&column=4)"""),
+    ("卡片", "Star History 星标曲线", """![Star History](https://api.star-history.com/svg?repos={user}/{user}&type=Date)
+
+<!-- repos 参数换成想展示的仓库，多个用 &  连接，如 repos=user/a&user=b -->"""),
+    ("卡片", "动态数据徽章", """![关注者](https://img.shields.io/github/followers/{user}?style=for-the-badge&label=%E5%85%B3%E6%B3%A8%E8%80%85&color=0969da)
+![Star](https://img.shields.io/github/stars/{user}?style=for-the-badge&label=Star&color=yellow)
+![Fork](https://img.shields.io/github/forks/{user}?style=for-the-badge&label=Fork&color=green)
+![公开仓库](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Fusers%2F{user}&query=%24.public_repos&label=%E5%85%AC%E5%BC%80%E4%BB%93%E5%BA%93&style=for-the-badge&color=success)
+
+<!-- 数字实时更新，由 shields.io 服务器代抓 GitHub 数据，国内网络可直接加载 -->"""),
     ("动效", "打字机横幅", """![打字机](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=24&pause=1000&color=36BCF7&center=true&vCenter=true&width=520&lines=Hello%2C+World!;欢迎来到我的主页;Keep+coding%2C+keep+curious)"""),
-    ("动效", "贪吃蛇动画", """<!-- 需要一次性的 GitHub Action 配置：把下面注释里的 workflow 建到 与用户名同名 的仓库，之后此图会自动更新 -->
-<!-- https://raw.githubusercontent.com/Platane/snk/output/github-contribution-grid-snake.svg -->
-![贪吃蛇](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake.svg)"""),
-    ("动效", "彩虹分割线", """![分割线](https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png)"""),
+    ("动效", "贪吃蛇动画", """<!-- 前提：在与用户名同名的仓库里配置 Platane/snk 工作流（GitHub Actions 每日自动生成）。图片在 GitHub 网页上经其代理显示；本程序预览时经 GitHub API 代理加载 -->
+![贪吃蛇](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake.svg)
+![贪吃蛇-暗色](https://raw.githubusercontent.com/{user}/{user}/output/github-contribution-grid-snake-dark.svg)"""),
+    ("动效", "彩色分割条", """![分割条](https://img.shields.io/badge/──────────────────-8A2BE2?style=flat-square&labelColor=8A2BE2)
+![分割条](https://img.shields.io/badge/──────────────────-0969DA?style=flat-square&labelColor=0969DA)
+![分割条](https://img.shields.io/badge/──────────────────-FF69B4?style=flat-square&labelColor=FF69B4)
+
+<!-- 换颜色：改两处十六进制色值；换宽度：增减横线字符 -->"""),
     ("动效", "访客计数", """![访客](https://komarev.com/ghpvc/?username={user}&color=blueviolet&style=flat-square&label=访客)"""),
     ("排版", "居中自我介绍", """<div align="center">
 
@@ -685,7 +709,7 @@ SNIPPETS = [
 </details>"""),
     ("排版", "双栏卡片布局", """| | |
 | --- | --- |
-| ![左卡](https://github-readme-stats.vercel.app/api?username={user}&show_icons=true&theme=tokyonight&hide_border=true) | ![右卡](https://github-readme-stats.vercel.app/top-langs/?username={user}&layout=compact&theme=tokyonight&hide_border=true) |"""),
+| ![左卡：贡献热力图](https://ghchart.rshah.org/0969da/{user}) | ![右卡：连续提交](https://streak-stats.demolab.com?user={user}&theme=tokyonight&hide_border=true&locale=zh_Hans) |"""),
     ("排版", "进度条技能", """Python    ▓▓▓▓▓▓▓▓▓░░░░░░░░░░░ 80%
 JavaScript▓▓▓▓▓▓▓░░░░░░░░░░░░░ 60%
 设计      ▓▓▓▓▓░░░░░░░░░░░░░░░ 45%
@@ -821,6 +845,22 @@ def dispatch(h, method):
         return h._send(page_tree(site, path))
     if route.startswith("/edit/"):
         return h._send(page_edit(site, route[6:].strip("/") or "README.md"))
+    if route.startswith("/ext/"):
+        parts = route[5:].split("/", 3)
+        if len(parts) < 4 or not all(parts[:3]):
+            return h._send(page_shell("未找到", "<div class='container'><div class='notice'>代理地址格式：/ext/用户/仓库/分支/文件路径</div></div>"), 404)
+        owner, name, branch, fpath = parts
+        try:
+            client, _repo = site.state()
+            data = client.get("/repos/%s/%s/contents/%s" % (owner, name, fpath), ref=branch)
+            import base64 as _b64
+            blob = _b64.b64decode(data["content"])
+        except Exception:  # noqa: BLE001
+            return h._send(page_shell("未找到", "<div class='container'><div class='notice'>经 GitHub API 也找不到该文件（可能还没生成）：%s</div></div>" % esc(route)), 404)
+        ext = posixpath.splitext(fpath)[1].lower().lstrip(".")
+        ctype = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+                 "gif": "image/gif", "webp": "image/webp", "ico": "image/x-icon"}.get(ext, "application/octet-stream")
+        return h._send(blob, 200, ctype)
     if route == "/profile":
         return h._send(page_profile(site))
     if route == "/":
