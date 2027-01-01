@@ -3,6 +3,7 @@
 import base64
 import json
 import sys
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -124,6 +125,24 @@ def test_raw_image_rewrite():
     print("ok: raw 图片改写为 /ext 代理，链接保持原样")
 
 
+def test_external_image_proxy():
+    """第三方外链图片（如打字机横幅）应统一改走 /img 代理，保证预览与实际排版一致。"""
+    md = [md for _, name, md in ghweb.SNIPPETS if name == "打字机横幅"][0]
+    h = ghweb.render_markdown(md)
+    assert 'src="/img?url=' in h, h
+    proxied = urllib.parse.unquote(h.split('src="/img?url=')[1].split('"')[0])
+    assert "&amp;" not in proxied, "代理 URL 不应残留 HTML 转义：" + proxied[:80]
+    assert "weight=600" in proxied and "lines=" in proxied, "代理 URL 参数应完整：" + proxied[:80]
+    # 徽章等同样被代理；链接（href）不受影响
+    h2 = ghweb.render_markdown("[主页](https://github.com/a) ![徽章](https://img.shields.io/badge/x-blue)")
+    assert 'href="https://github.com/a"' in h2, "链接保持原样"
+    assert 'src="/img?url=' in h2, "外链徽章图片走代理"
+    # raw 图片优先走 /ext，不应被二次改写成 /img
+    h3 = ghweb.render_markdown("![蛇](https://raw.githubusercontent.com/a/b/output/x.svg)")
+    assert "/img?url=" not in h3, "raw 图片保持在 /ext 代理"
+    print("ok: 外链图片统一改走 /img 代理，预览与实际排版一致")
+
+
 if __name__ == "__main__":
     test_structure()
     test_fill_placeholders()
@@ -132,4 +151,5 @@ if __name__ == "__main__":
     test_snippet_deep_link()
     test_no_blocked_services()
     test_raw_image_rewrite()
+    test_external_image_proxy()
     print("全部通过")
