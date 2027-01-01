@@ -2,6 +2,7 @@
 """版本号与更新检查的离线测试（不访问网络）。运行：py tests/test_version.py"""
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -9,6 +10,7 @@ import github_sync as gs  # noqa: E402
 
 REAL_GET = gs.requests.get
 REAL_SETTINGS_FILE = gs.SETTINGS_FILE
+REAL_NEW_SESSION = gs.new_session
 
 
 class Resp:
@@ -35,13 +37,15 @@ def with_feed(responses, settings=None):
             raise r
         return r
 
+    fake_session = types.SimpleNamespace(get=fake_get)
     gs.requests.get = fake_get
+    gs.new_session = lambda: fake_session  # 程序通过 new_session() 发起查询
     gs.SETTINGS_FILE = tmp
     return calls
 
 
 def restore():
-    gs.requests.get, gs.SETTINGS_FILE = REAL_GET, REAL_SETTINGS_FILE
+    gs.requests.get, gs.SETTINGS_FILE, gs.new_session = REAL_GET, REAL_SETTINGS_FILE, REAL_NEW_SESSION
 
 
 def test_parse_and_compare():

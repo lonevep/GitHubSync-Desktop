@@ -72,6 +72,7 @@ py tests/test_version.py       # 版本号与更新检查的离线测试
 - 「离线」指程序在本机运行、令牌本机加密保存、不经过任何第三方服务器；与 GitHub 同步本身仍需要网络。
 - 上传走 GitHub REST API（Git Data API：blob → tree → commit → ref），不需要本机安装 Git。
 - 令牌只保存在本机，不会写进日志。
+- HTTPS 连接使用 Windows 系统证书库验证（与浏览器、gh 的信任范围一致），因此开启 Watt Toolkit（Steam++）等 GitHub 加速器时也能连接。
 
 ## 文件
 

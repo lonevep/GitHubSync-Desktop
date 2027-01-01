@@ -18,6 +18,7 @@ import os
 import posixpath
 import queue
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,7 @@ import ghweb
 from tkinter import filedialog, font, messagebox, simpledialog, ttk
 
 APP_NAME = "GitHub Sync"
-APP_VERSION = "1.1.0"  # 发布新版本时修改这里；打包后在「设置与关于」页可见
+APP_VERSION = "1.1.1"  # 发布新版本时修改这里；打包后在「设置与关于」页可见
 # 更新来源：最新版本号读取自这个仓库的 GitHub Releases（标记为 Latest 的那个，标签形如 v1.2.0）。
 # 每个已安装的版本都固定查询这里，所以发布新版本后，旧版本都能看到最新的版本号。
 UPDATE_REPO = "lonevep/GitHubSync-Desktop"
@@ -58,6 +59,24 @@ def fmt_size(n):
             return "%.0f %s" % (n, unit) if unit == "B" else "%.1f %s" % (n, unit)
         n /= 1024
     return "%.1f TB" % n
+
+
+class SystemTrustAdapter(requests.adapters.HTTPAdapter):
+    """用 Windows 系统证书库验证 HTTPS，与浏览器、gh 的信任范围一致。
+
+    requests 默认只认自带的证书列表；开启 Watt Toolkit（Steam++）之类的 GitHub 加速器后，
+    连接由加速器转发并使用它签发的证书，那份列表里没有它，会报 CERTIFICATE_VERIFY_FAILED。
+    这里仍然校验证书，只是改为使用系统信任的证书。"""
+
+    def init_poolmanager(self, *args, **kw):
+        kw["ssl_context"] = ssl.create_default_context()
+        return super().init_poolmanager(*args, **kw)
+
+
+def new_session():
+    session = requests.Session()
+    session.mount("https://", SystemTrustAdapter())
+    return session
 
 
 # ----------------------------------------------------------------------------
@@ -181,7 +200,7 @@ def fetch_latest_version(repo=None, token=""):
         headers["Authorization"] = "Bearer " + token
     releases_url = "https://github.com/%s/releases" % repo
     try:
-        resp = requests.get(API + "/repos/%s/releases/latest" % repo, headers=headers, timeout=15)
+        resp = new_session().get(API + "/repos/%s/releases/latest" % repo, headers=headers, timeout=15)
     except requests.RequestException:
         raise GitHubError("无法连接更新服务器，请检查网络后重试")
     if resp.status_code == 404:  # 仓库不存在，或仓库还没有发布过 Release
@@ -219,7 +238,7 @@ class GitHubError(Exception):
 
 class GitHubClient:
     def __init__(self, token: str):
-        self.session = requests.Session()
+        self.session = new_session()
         self.session.headers.update({
             "Authorization": "Bearer " + token,
             "Accept": "application/vnd.github+json",
